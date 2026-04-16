@@ -21,9 +21,13 @@ export function jetColor(t: number): [number, number, number] {
 }
 
 export function normalize(arr: Float32Array, min?: number, max?: number): Float32Array {
-  const vals = Array.from(arr).filter(v => isFinite(v))
-  const lo = min ?? Math.min(...vals)
-  const hi = max ?? Math.max(...vals)
+  const vals = Array.from(arr).filter(v => isFinite(v) && v !== 0)
+  if (vals.length === 0) return new Float32Array(arr.length).fill(0.5)
+
+  const sorted = vals.slice().sort((a, b) => a - b)
+  const lo = min ?? sorted[Math.floor(sorted.length * 0.02)]
+  const hi = max ?? sorted[Math.floor(sorted.length * 0.98)]
   const range = hi - lo || 1
+
   return arr.map(v => Math.max(0, Math.min(1, (v - lo) / range))) as Float32Array
 }

@@ -10,7 +10,6 @@ const CANVAS_WIDTH = 700
 const CANVAS_HEIGHT = 400
 
 type Point = { x: number; y: number }
-
 type ColorMode = 'velocity' | 'pressure' | 'vorticity'
 
 interface Props {
@@ -31,20 +30,15 @@ export default function SimulationCanvas({
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const gridRef = useRef<LBMGrid | null>(null)
   const animRef = useRef<number>(0)
-  const iterRef = useRef(0)
 
-  // Map wind speed to LBM units (0.05 - 0.15 is stable range)
   const u0 = 0.05 + (windSpeed / 200) * 0.08
-
-  // omega from viscosity: omega = 1 / (3*nu + 0.5)
-  const nu = 0.0001 + viscosity * 0.08
-  const omega = 1 / (3 * nu + 0.5)
+  const nu = 0.01 + viscosity * 0.1
+  const omega = Math.min(1.7, 1 / (3 * nu + 0.5))
 
   const initSim = useCallback(() => {
     const grid = initGrid(SIM_WIDTH, SIM_HEIGHT, u0)
 
     if (shapePoints.length >= 3) {
-      // Rotate points by angle of attack around shape center
       const cx = CANVAS_WIDTH / 2
       const cy = CANVAS_HEIGHT / 2
       const rotated = rotatePoints(shapePoints, cx, cy, -angleOfAttack)
@@ -52,7 +46,6 @@ export default function SimulationCanvas({
     }
 
     gridRef.current = grid
-    iterRef.current = 0
   }, [shapePoints, angleOfAttack, u0])
 
   const renderFrame = useCallback(() => {
@@ -71,7 +64,9 @@ export default function SimulationCanvas({
     let field: Float32Array
 
     if (colorMode === 'velocity') {
-      field = grid.ux.map((vx, i) => Math.sqrt(vx * vx + grid.uy[i] * grid.uy[i])) as Float32Array
+      field = grid.ux.map(
+        (vx, i) => Math.sqrt(vx * vx + grid.uy[i] * grid.uy[i])
+      ) as Float32Array
     } else if (colorMode === 'pressure') {
       field = grid.rho
     } else {
@@ -94,7 +89,7 @@ export default function SimulationCanvas({
       for (let x = 0; x < SIM_WIDTH; x++) {
         const i = y * SIM_WIDTH + x
         const [r, g, b] = grid.solid[i]
-          ? [30, 64, 175]   // solid = blue
+          ? [30, 64, 175]
           : jetColor(normalized[i])
         data[i * 4 + 0] = r
         data[i * 4 + 1] = g
@@ -125,7 +120,7 @@ export default function SimulationCanvas({
       ctx.beginPath()
       ctx.moveTo(px, py)
 
-      for (let step = 0; step < 200; step++) {
+      for (let step = 0; step < 300; step++) {
         const gx = Math.floor(px / cellW)
         const gy = Math.floor(py / cellH)
         if (gx < 0 || gx >= SIM_WIDTH || gy < 0 || gy >= SIM_HEIGHT) break
@@ -136,6 +131,8 @@ export default function SimulationCanvas({
         const vx = grid.ux[i] * cellW * 8
         const vy = grid.uy[i] * cellH * 8
 
+        if (!isFinite(vx) || !isFinite(vy)) break
+
         px += vx
         py += vy
 
@@ -145,17 +142,22 @@ export default function SimulationCanvas({
       ctx.stroke()
     }
 
-    // Compute lift & drag estimates from pressure difference
+    // Compute lift & drag estimates
     let lift = 0, drag = 0
     for (let i = 0; i < SIM_WIDTH * SIM_HEIGHT; i++) {
       if (grid.solid[i]) {
         const x = i % SIM_WIDTH
         const y = Math.floor(i / SIM_WIDTH)
-        if (x > 0) drag += (grid.rho[i - 1] - 1.0) * 0.1
-        if (y > 0) lift += (grid.rho[i - SIM_WIDTH] - 1.0) * 0.1
+        if (x > 0 && isFinite(grid.rho[i - 1]))
+          drag += (grid.rho[i - 1] - 1.0) * 0.1
+        if (y > 0 && isFinite(grid.rho[i - SIM_WIDTH]))
+          lift += (grid.rho[i - SIM_WIDTH] - 1.0) * 0.1
       }
     }
-    onStatsUpdate(parseFloat(lift.toFixed(3)), parseFloat(drag.toFixed(3)))
+
+    const safeLift = isFinite(lift) ? parseFloat(lift.toFixed(3)) : 0
+    const safeDrag = isFinite(drag) ? parseFloat(drag.toFixed(3)) : 0
+    onStatsUpdate(safeLift, safeDrag)
 
   }, [colorMode, onStatsUpdate])
 
@@ -168,11 +170,9 @@ export default function SimulationCanvas({
 
     const loop = () => {
       if (!gridRef.current) return
-      // Run multiple LBM steps per frame for speed
       for (let i = 0; i < 5; i++) {
         lbmStep(gridRef.current, omega, u0)
       }
-      iterRef.current += 5
       renderFrame()
       animRef.current = requestAnimationFrame(loop)
     }

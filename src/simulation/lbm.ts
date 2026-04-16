@@ -95,9 +95,9 @@ export function lbmStep(grid: LBMGrid, omega: number, u0: number) {
       vx += ex[k] * f[k][i]
       vy += ey[k] * f[k][i]
     }
-    rho[i] = r
-    ux[i] = vx / r
-    uy[i] = vy / r
+   rho[i] = Math.max(0.5, Math.min(1.5, r))
+   ux[i] = Math.max(-0.3, Math.min(0.3, vx / r))
+   uy[i] = Math.max(-0.3, Math.min(0.3, vy / r))
 
     // Relax toward equilibrium
     const eq = equilibrium(r, ux[i], uy[i])
